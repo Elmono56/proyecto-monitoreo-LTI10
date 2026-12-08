@@ -1,0 +1,68 @@
+# Aplicación: MariaDB + 2 servidores Apache/PHP + balanceador HAProxy.
+# Las claves se toman del archivo .env (ver .env.example); si no existe, se usan los valores por defecto.
+
+services:
+  mariadb:
+    image: mariadb:latest
+    container_name: mariadb
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpassword}
+      MARIADB_DATABASE: ${DB_NAME:-mi_base_de_datos}
+      MARIADB_USER: ${DB_USER:-usuario}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-password}
+      EXPORTER_PASSWORD: ${EXPORTER_PASSWORD:-exporterpass}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+      - ./init-exporter.sh:/docker-entrypoint-initdb.d/02-init-exporter.sh:ro
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  web1:
+    build: ./web1
+    container_name: web1
+    environment: &db_env
+      DB_HOST: mariadb
+      DB_NAME: ${DB_NAME:-mi_base_de_datos}
+      DB_USER: ${DB_USER:-usuario}
+      DB_PASSWORD: ${DB_PASSWORD:-password}
+    depends_on:
+      - mariadb
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  web2:
+    build: ./web2
+    container_name: web2
+    environment: *db_env
+    depends_on:
+      - mariadb
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  # Balanceador + métricas Prometheus en :8404/metrics y estadísticas en :8404/stats
+  haproxy:
+    image: haproxy:latest
+    container_name: haproxy
+    ports:
+      - "80:80"
+      - "8404:8404"
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - web1
+      - web2
+    restart: unless-stopped
+    networks:
+      - webnet
+
+volumes:
+  db_data:
+
+networks:
+  webnet:
+    name: webnet        # nombre fijo para que el stack de monitoreo se pueda unir
+    driver: bridge

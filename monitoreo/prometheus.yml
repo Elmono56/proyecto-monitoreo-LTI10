@@ -1,0 +1,48 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Servidor EC2
+  - job_name: 'node'
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  # Contenedores Docker
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+
+  # Balanceador HAProxy (exportador integrado)
+  - job_name: 'haproxy'
+    static_configs:
+      - targets: ['haproxy:8404']
+
+  # MariaDB
+  - job_name: 'mariadb'
+    static_configs:
+      - targets: ['mysqld-exporter:9104']
+
+  # Disponibilidad y tiempo de respuesta HTTP
+  - job_name: 'blackbox-http'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+        - http://haproxy:80     # sitio publicado (a través del balanceador)
+        - http://web1:80        # nodo 1 directo
+        - http://web2:80        # nodo 2 directo
+        - https://campus.ulatina.ac.cr
+        - https://ucr.ac.cr
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: monitoreo_blackbox:9115

@@ -1,0 +1,98 @@
+# Monitoreo: Prometheus + Grafana + exportadores.
+# Requiere que el stack 'proyecto' esté levantado (crea la red webnet).
+# Las claves se toman del archivo .env (ver .env.example).
+
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-Cambiar123!}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  # Sondas HTTP: ¿responde el sitio? ¿cuánto tarda?
+  blackbox:
+    image: prom/blackbox-exporter:latest
+    container_name: monitoreo_blackbox
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  # Métricas del servidor EC2 (CPU, RAM, disco, red)
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    command:
+      - --path.rootfs=/host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  # Métricas por contenedor (CPU, RAM, red de web1, web2, haproxy, mariadb...)
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: cadvisor
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    restart: unless-stopped
+    networks:
+      - webnet
+
+  # Métricas de MariaDB
+  mysqld-exporter:
+    image: prom/mysqld-exporter:latest
+    container_name: mysqld-exporter
+    command:
+      - --mysqld.address=mariadb:3306
+      - --mysqld.username=exporter
+    environment:
+      MYSQLD_EXPORTER_PASSWORD: ${EXPORTER_PASSWORD:-exporterpass}
+    restart: unless-stopped
+    networks:
+      - webnet
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  webnet:
+    external: true      # la red creada por el stack "proyecto"
+    name: webnet
